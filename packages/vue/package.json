@@ -1,6 +1,6 @@
 {
   "name": "@rising-company/wave-maker-vue",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Vue component for wave-maker WebGL gradients",
   "author": "Ben Cao <ben@rising.company>",
   "type": "module",

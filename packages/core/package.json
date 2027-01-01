@@ -1,6 +1,6 @@
 {
   "name": "@rising-company/wave-maker-core",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Beautiful animated WebGL wave gradient effects",
   "author": "Ben Cao <ben@rising.company>",
   "type": "module",
