@@ -1,5 +1,5 @@
 import { WaveMaker, presetNames, getPreset } from '@rising-company/wave-maker-core'
-import type { PresetName } from '@rising-company/wave-maker-core'
+import type { Look, PresetName, WaveMakerOptions } from '@rising-company/wave-maker-core'
 
 // --- Random palette generation ---
 
@@ -37,6 +37,7 @@ function generateRandomPalette(): string[] {
 
 interface PlaygroundState {
   preset: PresetName
+  look: Look
   colors: string[] | null // null = use preset colors
   speed: number
   amplitude: number
@@ -49,6 +50,7 @@ interface PlaygroundState {
 
 const DEFAULTS: PlaygroundState = {
   preset: 'ocean',
+  look: 'silk',
   colors: null,
   speed: 1.0,
   amplitude: 1.0,
@@ -57,6 +59,11 @@ const DEFAULTS: PlaygroundState = {
   valley: false,
   valleyDepth: 0.32,
   noiseDetail: 4,
+}
+
+/** What the library uses for a preset when nothing else is set. */
+function presetState(preset: PresetName): PlaygroundState {
+  return { ...DEFAULTS, ...getPreset(preset).defaults, preset, colors: null }
 }
 
 type Framework = 'react' | 'vue' | 'svelte' | 'vanilla'
@@ -68,15 +75,17 @@ function getActiveColors(state: PlaygroundState): string[] {
 
 function generateCode(framework: Framework, state: PlaygroundState): string {
   const opts: Record<string, unknown> = {}
+  const base = presetState(state.preset)
   if (state.preset !== DEFAULTS.preset) opts.preset = state.preset
+  if (state.look !== base.look) opts.look = state.look
   if (state.colors) opts.colors = state.colors
-  if (state.speed !== DEFAULTS.speed) opts.speed = state.speed
-  if (state.amplitude !== DEFAULTS.amplitude) opts.amplitude = state.amplitude
-  if (state.blur !== DEFAULTS.blur) opts.blur = state.blur
-  if (state.waveCount !== DEFAULTS.waveCount) opts.waveCount = state.waveCount
-  if (state.valley !== DEFAULTS.valley) opts.valley = state.valley
-  if (state.valley && state.valleyDepth !== DEFAULTS.valleyDepth) opts.valleyDepth = state.valleyDepth
-  if (state.noiseDetail !== DEFAULTS.noiseDetail) opts.noiseDetail = state.noiseDetail
+  if (state.speed !== base.speed) opts.speed = state.speed
+  if (state.amplitude !== base.amplitude) opts.amplitude = state.amplitude
+  if (state.blur !== base.blur) opts.blur = state.blur
+  if (state.waveCount !== base.waveCount) opts.waveCount = state.waveCount
+  if (state.valley !== base.valley) opts.valley = state.valley
+  if (state.valley && state.valleyDepth !== base.valleyDepth) opts.valleyDepth = state.valleyDepth
+  if (state.noiseDetail !== base.noiseDetail) opts.noiseDetail = state.noiseDetail
 
   const hasOpts = Object.keys(opts).length > 0
 
@@ -171,15 +180,11 @@ export function createPlayground(container: HTMLElement): void {
   let wm: WaveMaker | null = null
   let activeFramework: Framework = 'vanilla'
 
-  function recreate(): void {
-    if (wm) { wm.destroy(); wm = null }
-    const opts: any = { ...state }
-    if (state.colors) opts.colors = state.colors
-    else delete opts.colors
-    wm = new WaveMaker(
-      document.getElementById('pg-canvas') as HTMLCanvasElement,
-      opts
-    )
+  /** Apply the state to the preview, keeping the wave where it is. */
+  function applyState(): void {
+    const opts: WaveMakerOptions = { ...state, colors: state.colors ?? undefined }
+    if (wm) wm.setOptions(opts)
+    else wm = new WaveMaker(document.getElementById('pg-canvas') as HTMLCanvasElement, opts)
   }
 
   function updateCode(): void {
@@ -214,7 +219,7 @@ export function createPlayground(container: HTMLElement): void {
         state.colors[i] = input.value
         swatch.style.backgroundColor = input.value
         swatch.title = input.value
-        recreate()
+        applyState()
         updateCode()
       })
 
@@ -229,7 +234,7 @@ export function createPlayground(container: HTMLElement): void {
           e.stopPropagation()
           if (!state.colors) state.colors = [...getActiveColors(state)]
           state.colors.splice(i, 1)
-          recreate()
+          applyState()
           updateCode()
           renderColorSwatches()
         })
@@ -248,7 +253,7 @@ export function createPlayground(container: HTMLElement): void {
       addBtn.addEventListener('click', () => {
         if (!state.colors) state.colors = [...getActiveColors(state)]
         state.colors.push('#ffffff')
-        recreate()
+        applyState()
         updateCode()
         renderColorSwatches()
       })
@@ -280,6 +285,14 @@ export function createPlayground(container: HTMLElement): void {
           <div class="pg-group">
             <label class="pg-label">Preset</label>
             <div class="pg-btn-group" id="pg-presets"></div>
+          </div>
+
+          <div class="pg-group">
+            <label class="pg-label">Look</label>
+            <div class="pg-btn-group" id="pg-look">
+              <button class="pg-btn pg-btn--active" data-val="silk">silk</button>
+              <button class="pg-btn" data-val="classic">classic</button>
+            </div>
           </div>
 
           <div class="pg-group">
@@ -356,16 +369,48 @@ export function createPlayground(container: HTMLElement): void {
     presetGroup.appendChild(btn)
   }
 
+  // --- Show the current state in every control ---
+  function syncControls(): void {
+    const slider = (id: string, value: number, digits: number) => {
+      ;(document.getElementById(id) as HTMLInputElement).value = String(value)
+      document.getElementById(`${id}-val`)!.textContent = value.toFixed(digits)
+    }
+    const group = (id: string, value: string) => {
+      document.querySelectorAll<HTMLElement>(`#${id} .pg-btn`).forEach((b) => {
+        b.classList.toggle('pg-btn--active', b.dataset.val === value)
+      })
+    }
+    slider('pg-speed', state.speed, 1)
+    slider('pg-amp', state.amplitude, 1)
+    slider('pg-blur', state.blur, 1)
+    slider('pg-noise', state.noiseDetail, 0)
+    slider('pg-vd', state.valleyDepth, 2)
+    group('pg-wave-count', String(state.waveCount))
+    group('pg-valley', state.valley ? 'on' : 'off')
+    group('pg-look', state.look)
+    document.getElementById('pg-valley-depth-group')!.style.display = state.valley ? '' : 'none'
+  }
+
+  // --- Look ---
+  document.getElementById('pg-look')!.addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement).closest('.pg-btn') as HTMLButtonElement | null
+    if (!btn) return
+    state.look = btn.dataset.val as Look
+    syncControls()
+    applyState()
+    updateCode()
+  })
+
   // --- Preset selection ---
   presetGroup.addEventListener('click', (e) => {
     const btn = (e.target as HTMLElement).closest('.pg-btn') as HTMLButtonElement | null
     if (!btn) return
     const name = btn.dataset.val as PresetName
-    state.preset = name
-    state.colors = null // reset custom colors on preset change
+    Object.assign(state, presetState(name), { look: state.look })
+    syncControls()
     presetGroup.querySelectorAll('.pg-btn').forEach((b) => b.classList.remove('pg-btn--active'))
     btn.classList.add('pg-btn--active')
-    recreate()
+    applyState()
     updateCode()
     renderColorSwatches()
   })
@@ -373,7 +418,7 @@ export function createPlayground(container: HTMLElement): void {
   // --- Color random ---
   document.getElementById('pg-color-random')!.addEventListener('click', () => {
     state.colors = generateRandomPalette()
-    recreate()
+    applyState()
     updateCode()
     renderColorSwatches()
   })
@@ -381,7 +426,7 @@ export function createPlayground(container: HTMLElement): void {
   // --- Color reset ---
   document.getElementById('pg-color-reset')!.addEventListener('click', () => {
     state.colors = null
-    recreate()
+    applyState()
     updateCode()
     renderColorSwatches()
   })
@@ -415,7 +460,7 @@ export function createPlayground(container: HTMLElement): void {
     const v = parseFloat(blurSlider.value)
     state.blur = v
     blurVal.textContent = v.toFixed(1)
-    recreate()
+    applyState()
     updateCode()
   })
 
@@ -426,7 +471,7 @@ export function createPlayground(container: HTMLElement): void {
     const v = parseInt(noiseSlider.value, 10)
     state.noiseDetail = v
     noiseVal.textContent = String(v)
-    recreate()
+    applyState()
     updateCode()
   })
 
@@ -439,7 +484,7 @@ export function createPlayground(container: HTMLElement): void {
     state.waveCount = v
     waveCountGroup.querySelectorAll('.pg-btn').forEach((b) => b.classList.remove('pg-btn--active'))
     btn.classList.add('pg-btn--active')
-    recreate()
+    applyState()
     updateCode()
   })
 
@@ -454,7 +499,7 @@ export function createPlayground(container: HTMLElement): void {
     valleyGroup.querySelectorAll('.pg-btn').forEach((b) => b.classList.remove('pg-btn--active'))
     btn.classList.add('pg-btn--active')
     valleyDepthGroup.style.display = isOn ? '' : 'none'
-    recreate()
+    applyState()
     updateCode()
   })
 
@@ -465,7 +510,7 @@ export function createPlayground(container: HTMLElement): void {
     const v = parseFloat(vdSlider.value)
     state.valleyDepth = v
     vdVal.textContent = v.toFixed(2)
-    recreate()
+    applyState()
     updateCode()
   })
 
@@ -492,6 +537,6 @@ export function createPlayground(container: HTMLElement): void {
 
   // --- Init ---
   renderColorSwatches()
-  recreate()
+  applyState()
   updateCode()
 }

@@ -38,13 +38,14 @@ import { WaveMaker } from '@rising-company/wave-maker-react'
 |--------|------|---------|-------------|
 | preset | 'ocean'|'sunset'|'aurora'|'stitch'|'midnight'|'ember' | 'ocean' | Color theme |
 | colors | string[] | from preset | Custom gradient colors (3-6 hex values) |
+| look | 'silk' or 'classic' | 'silk' | silk lights the waves as overlapping folds; classic is the flat look from 0.1 |
 | speed | number | 1.0 | Animation speed (0 = frozen) |
 | amplitude | number | 1.0 | Wave height multiplier |
 | waveCount | 1|2|3 | 2 | Number of wave layers |
 | valley | boolean | false | Center valley for overlaying content |
 | valleyDepth | number | 0.32 | Valley depth (0-1) |
 | blur | number | 1.0 | Edge blur intensity |
-| noiseDetail | number | 4 | Noise octaves (1-6) |
+| noiseDetail | number | 4 | Noise octaves (1-6; classic uses at most 3) |
 | fps | number | 60 | Frame rate cap |
 | pixelRatio | number | devicePixelRatio | Rendering resolution |
 | animate | boolean | true | Auto-start |
@@ -55,7 +56,8 @@ wave.play() — resume
 wave.pause() — pause
 wave.destroy() — cleanup
 wave.resize() — manual resize
-wave.setPreset(name) — switch preset
+wave.setOptions(options) — update any options live; undefined restores the preset's value
+wave.setPreset(name) — switch preset, keeping other options you set
 wave.setColors(colors) — set custom colors
 wave.setSpeed(n) — update speed
 wave.setAmplitude(n) — update amplitude
@@ -99,10 +101,11 @@ wave.currentPreset — PresetName | null
 ## Shader Uniforms
 
 The core uses a WebGL fragment shader with these uniforms:
-- u_time (float) — elapsed seconds, updated every frame
+- u_time (float) — animation position in seconds, already scaled by speed
 - u_resolution (vec2) — canvas width/height in pixels
 - u_gradient (sampler2D) — 1x256 gradient texture
-- u_speed (float) — speed multiplier
+- u_silk (float) — 1.0 for the silk look, 0.0 for classic
+- u_pixel_ratio (float) — device pixels per CSS pixel
 - u_amplitude (float) — wave height multiplier
 - u_valley (float) — 0.0 or 1.0
 - u_valley_depth (float) — valley dip amount

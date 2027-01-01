@@ -2,21 +2,19 @@
  * Manages a requestAnimationFrame loop with FPS throttling.
  */
 export class AnimationLoop {
-  private _onFrame: (time: number) => void
-  private _fps: number
+  private _onFrame: (delta: number) => void
   private _interval: number
   private _rafId: number | null = null
   private _lastFrameTime = 0
-  private _startTime = 0
+  private _lastDrawTime = 0
   private _playing = false
 
   /**
-   * @param onFrame Callback invoked each frame with elapsed time in seconds
+   * @param onFrame Callback invoked each frame with the seconds since the previous frame (pauses excluded)
    * @param fps Target frame rate cap
    */
-  constructor(onFrame: (time: number) => void, fps: number) {
+  constructor(onFrame: (delta: number) => void, fps: number) {
     this._onFrame = onFrame
-    this._fps = fps
     this._interval = 1000 / fps
   }
 
@@ -27,7 +25,6 @@ export class AnimationLoop {
 
   /** Update the target frame rate */
   setFps(fps: number): void {
-    this._fps = fps
     this._interval = 1000 / fps
   }
 
@@ -36,9 +33,7 @@ export class AnimationLoop {
     if (this._playing) return
     this._playing = true
     this._lastFrameTime = performance.now()
-    if (this._startTime === 0) {
-      this._startTime = this._lastFrameTime
-    }
+    this._lastDrawTime = this._lastFrameTime
     this._tick()
   }
 
@@ -49,12 +44,6 @@ export class AnimationLoop {
       cancelAnimationFrame(this._rafId)
       this._rafId = null
     }
-  }
-
-  /** Stop the animation loop and reset elapsed time */
-  stop(): void {
-    this.pause()
-    this._startTime = 0
   }
 
   private _tick = (): void => {
@@ -68,8 +57,9 @@ export class AnimationLoop {
     const elapsed = now - this._lastFrameTime
     if (elapsed >= this._interval) {
       this._lastFrameTime = now - (elapsed % this._interval)
-      const timeInSeconds = (now - this._startTime) / 1000
-      this._onFrame(timeInSeconds)
+      const delta = Math.max(0, now - this._lastDrawTime) / 1000
+      this._lastDrawTime = now
+      this._onFrame(delta)
     }
 
     this._tick()
