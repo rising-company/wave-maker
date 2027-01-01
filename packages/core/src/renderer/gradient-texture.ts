@@ -6,7 +6,7 @@ import { oklabRamp, type RGB } from './oklab'
  * Colors are distributed evenly across the canvas width.
  *
  * @param colors Array of 3-6 CSS color strings (e.g. hex values)
- * @param look 'silk' blends in OKLab; 'classic' keeps the browser's sRGB blend
+ * @param look 'swell' blends in OKLab; 'classic' keeps the browser's sRGB blend
  * @returns An HTMLCanvasElement with the gradient drawn on it
  */
 export function createGradientCanvas(
@@ -41,7 +41,7 @@ export function createGradientCanvas(
   ctx.fillStyle = gradient
   ctx.fillRect(0, 0, 256, 1)
 
-  if (look === 'silk') {
+  if (look === 'swell') {
     // Let the canvas parse each color, so any CSS color still works
     const stops = colors.map((color): RGB => {
       ctx.fillStyle = color

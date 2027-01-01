@@ -26,6 +26,15 @@ export interface ResolvedOptions {
 }
 
 /**
+ * Swell costs more per pixel and its light is soft, so extra density is wasted
+ * on it. Classic depends on density for its scale, so it is left alone.
+ */
+function defaultPixelRatio(look: Look): number {
+  const ratio = typeof window !== 'undefined' ? window.devicePixelRatio : 1
+  return look === 'swell' ? Math.min(ratio, 1.5) : ratio
+}
+
+/**
  * Resolves user-provided options against preset defaults and global defaults.
  * Pure function — no WebGL or DOM access needed.
  */
@@ -33,10 +42,11 @@ export function resolveOptions(opts: WaveMakerOptions): ResolvedOptions {
   const presetName: PresetName = opts.preset ?? 'ocean'
   const preset: Preset = getPreset(presetName)
   const presetDefaults = preset.defaults ?? {}
+  const look = opts.look ?? presetDefaults.look ?? DEFAULT_OPTIONS.look
 
   return {
     preset: presetName,
-    look: opts.look ?? presetDefaults.look ?? DEFAULT_OPTIONS.look,
+    look,
     colors: opts.colors ?? preset.colors,
     speed: opts.speed ?? presetDefaults.speed ?? DEFAULT_OPTIONS.speed,
     amplitude:
@@ -57,7 +67,7 @@ export function resolveOptions(opts: WaveMakerOptions): ResolvedOptions {
     pixelRatio:
       opts.pixelRatio ??
       presetDefaults.pixelRatio ??
-      DEFAULT_OPTIONS.pixelRatio,
+      defaultPixelRatio(look),
     animate: opts.animate ?? presetDefaults.animate ?? DEFAULT_OPTIONS.animate,
   }
 }
@@ -253,8 +263,7 @@ export class WaveMaker {
       'u_time',
       'u_resolution',
       'u_gradient',
-      'u_silk',
-      'u_pixel_ratio',
+      'u_swell',
       'u_amplitude',
       'u_valley',
       'u_valley_depth',
@@ -294,8 +303,7 @@ export class WaveMaker {
     gl.uniform1f(u.u_time, this._time)
     gl.uniform2f(u.u_resolution, this._canvas.width, this._canvas.height)
     gl.uniform1i(u.u_gradient, 0) // texture unit 0
-    gl.uniform1f(u.u_silk, o.look === 'silk' ? 1.0 : 0.0)
-    gl.uniform1f(u.u_pixel_ratio, o.pixelRatio)
+    gl.uniform1f(u.u_swell, o.look === 'swell' ? 1.0 : 0.0)
     gl.uniform1f(u.u_amplitude, o.amplitude)
     gl.uniform1f(u.u_valley, o.valley ? 1.0 : 0.0)
     gl.uniform1f(u.u_valley_depth, o.valleyDepth)

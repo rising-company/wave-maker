@@ -126,11 +126,11 @@ describe('WaveMaker options', () => {
     expect(fake.gl.texImage2D.mock.calls.length).toBe(before + 1)
   })
 
-  it('draws the silk look unless classic is asked for', () => {
+  it('draws the swell look unless classic is asked for', () => {
     const { wave } = make({ animate: false })
-    expect(fake.uniforms.u_silk).toBe(1)
+    expect(fake.uniforms.u_swell).toBe(1)
     wave.setOptions({ look: 'classic' })
-    expect(fake.uniforms.u_silk).toBe(0)
+    expect(fake.uniforms.u_swell).toBe(0)
   })
 })
 

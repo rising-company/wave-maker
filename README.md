@@ -93,7 +93,7 @@ import { WaveMaker } from '@rising-company/wave-maker-vue'
 |--------|------|---------|-------------|
 | `preset` | `'ocean'`\|`'sunset'`\|`'aurora'`\|`'stitch'`\|`'midnight'`\|`'ember'` | `'ocean'` | Color theme |
 | `colors` | `string[]` | from preset | Custom gradient colors (3–6 hex values) |
-| `look` | `'silk'`\|`'classic'` | `'silk'` | `silk` lights the waves as overlapping folds; `classic` is the flat look from 0.1 |
+| `look` | `'swell'`\|`'classic'` | `'swell'` | `swell` is a heavy 3D water surface; `classic` is the flat look from 0.1 |
 | `speed` | `number` | `1.0` | Animation speed (0 = frozen) |
 | `amplitude` | `number` | `1.0` | Wave height multiplier |
 | `waveCount` | `1`\|`2`\|`3` | `2` | Number of wave layers |
@@ -102,7 +102,7 @@ import { WaveMaker } from '@rising-company/wave-maker-vue'
 | `blur` | `number` | `1.0` | Edge blur intensity |
 | `noiseDetail` | `number` | `4` | Noise octaves (1–6; `classic` uses at most 3) |
 | `fps` | `number` | `60` | Frame rate cap |
-| `pixelRatio` | `number` | `devicePixelRatio` | Rendering resolution |
+| `pixelRatio` | `number` | `devicePixelRatio`, at most 1.5 for `swell` | Rendering resolution |
 | `animate` | `boolean` | `true` | Auto-start |
 
 ---

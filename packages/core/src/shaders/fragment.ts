@@ -3,8 +3,8 @@ import { noiseGLSL } from './noise'
 /**
  * Builds the wave gradient fragment shader.
  *
- * The default 'silk' look lights each wave as a fold, or as a glowing ribbon
- * when valley is on. The 'classic' look keeps the two modes from 0.1:
+ * The default 'swell' look ray-marches a 3D water surface and lights it.
+ * The 'classic' look keeps the two flat modes from 0.1:
  * - Alex Harri mode (valley off): Full-canvas flowing gradient with subtle wave boundaries.
  *   Faithfully adapted from https://alexharri.com/blog/webgl-gradients
  * - Stitch mode (valley on): Dark background with luminous aurora-like wave bands.
@@ -25,8 +25,7 @@ uniform float u_time;
 uniform vec2 u_resolution;
 uniform sampler2D u_gradient;
 
-uniform float u_silk;
-uniform float u_pixel_ratio;
+uniform float u_swell;
 uniform float u_amplitude;
 uniform float u_valley;
 uniform float u_valley_depth;
@@ -38,16 +37,9 @@ const float PI = 3.14159;
 
 ${noiseGLSL}
 
-// Set at the top of main(). Classic measures in device pixels, as 0.1 did;
-// silk measures in CSS pixels so every screen density shows the same wave.
-vec2 fc;
-vec2 res;
-float x_scale = 1.0;
-float blur_px = 345.0;
-
 // Center x coordinate (from Alex Harri's get_x)
 float get_x() {
-  return 900.0 + (fc.x - res.x / 2.0) * x_scale;
+  return 900.0 + gl_FragCoord.x - u_resolution.x / 2.0;
 }
 
 // Utility functions
@@ -70,7 +62,7 @@ float wave_alpha_part(float dist, float blur_amount, float t) {
   v = ease_in(v);
   v = smooth5(v);
   v = clamp(v, 0.008, 1.0);
-  v *= blur_px * u_blur;
+  v *= 345.0 * u_blur;
   float alpha = clamp(0.5 + dist / v, 0.0, 1.0);
   alpha = smooth5(alpha);
   return alpha;
@@ -86,7 +78,7 @@ float background_noise(float offset) {
   const float Y_SCALE = 1.0 / 0.27;
 
   float x = get_x() * L;
-  float y = fc.y * L * Y_SCALE;
+  float y = gl_FragCoord.y * L * Y_SCALE;
   float time = u_time + offset;
   float x_shift = time * F;
   float sum = 0.5;
@@ -135,7 +127,7 @@ float calc_blur(float offset) {
 
 // Wave alpha given a pre-computed wave Y position
 float wave_alpha_at(float wave_y, float offset) {
-  float dist = wave_y - fc.y;
+  float dist = wave_y - gl_FragCoord.y;
   float blur_fac = calc_blur(offset);
 
   const float PART = 1.0 / 7.0;
@@ -159,81 +151,119 @@ vec3 calc_color(float lightness) {
 }
 
 // =============================================
-// SILK — lit, overlapping folds
+// SWELL — a heavy 3D water surface, ray-marched and lit
 // =============================================
 
-// Color field for one layer. d is the distance below its crest, so the bands
-// run along the wave instead of across the screen.
-float silk_field(float d, float offset) {
-  float t = u_time + offset;
-  vec2 p = vec2(get_x() * 0.0011, d / res.y * 1.1);
-  p += 0.30 * vec2(
-    simplex_noise(vec3(p * 0.8, t * 0.05)),
-    simplex_noise(vec3(p * 0.8 + 7.3, t * 0.05))
-  );
+// Height of the surface, 0..1. Each wave has a sharp crest and a broad trough,
+// and drags the ones after it, so crests lean and bunch like real water.
+float swell_height(vec2 p, int count, float t) {
+  float amp = 1.0;
+  float freq = 1.0;
+  float speed = 1.0;
+  float angle = 0.25;
   float sum = 0.0;
-  float amp = 0.26;
-  vec2 freq = vec2(1.0);
-  float dir = 1.0;
+  float total = 0.0;
+  for (int i = 0; i < 12; i++) {
+    if (i >= count) break;
+    vec2 dir = vec2(sin(angle), cos(angle));
+    float x = dot(p, dir) * freq + t * speed + float(i) * 2.3;
+    float wave = exp(sin(x) - 1.0);
+    p -= dir * wave * cos(x) * amp * 0.40 / freq;
+    sum += wave * amp;
+    total += amp;
+    amp *= i < 2 ? 0.58 : 0.47;
+    freq *= 1.63;
+    speed *= 1.22;
+    angle = 1.15 * sin(float(i) * 2.4 + 2.0);
+  }
+  return sum / total;
+}
+
+// World-space surface height. The valley lifts both sides around the content.
+float swell_surface(vec3 q, int count, float t, float height) {
+  float side = q.x / (1.2 + 0.6 * q.z);
+  float valley = u_valley * u_valley_depth * 1.5 * side * side * (1.0 + 0.3 * q.z);
+  return swell_height(q.xz * 0.58, count, t) * height + valley;
+}
+
+vec3 swell() {
+  const float FAR = 30.0;
+  // Slow on purpose: at this scale, slow reads as heavy
+  float t = u_time * 0.30;
+  float amp = max(u_amplitude, 0.0);
+  float height = 2.3 * mix(amp, sqrt(amp), u_valley);
+  int coarse = 3 + int(u_wave_count);
+  int fine = coarse + int(u_noise_detail);
+
+  // Dividing by the frame size alone keeps every screen density identical
+  float frame = max(u_resolution.y, u_resolution.x * 0.55);
+  vec2 uv = (gl_FragCoord.xy - 0.5 * u_resolution) / frame;
+  // Horizon height from the middle: high for open water, low under content
+  float pitch = mix(0.26, -0.20, u_valley) * u_resolution.y / frame;
+  vec3 eye = vec3(0.0, 0.95 + height * 0.80, 0.0);
+  vec3 ray = normalize(vec3(uv.x, uv.y - pitch, 1.05));
+
+  vec3 deep = calc_color(0.0);
+  float glow = exp(-pow(ray.x / ray.z + 0.5, 2.0) * 1.6);
+  vec3 sky = mix(deep, calc_color(0.5), (0.10 + 0.45 * glow) * exp(-max(uv.y - pitch, 0.0) * 6.0));
+
+  // March to the surface. Steps grow with distance, where less detail shows.
+  float near = 0.0;
+  float d = 0.3;
+  // Without a valley nothing is taller than height, so skip the empty air
+  if (u_valley < 0.5 && eye.y > height) {
+    if (ray.y >= 0.0) return sky;
+    d = max(d, (height - eye.y) / ray.y);
+    near = d;
+  }
+  bool hit = false;
+  for (int i = 0; i < 72; i++) {
+    if (d > FAR) break;
+    vec3 q = eye + ray * d;
+    float gap = q.y - swell_surface(q, coarse, t, height);
+    if (gap < 0.0) { hit = true; break; }
+    near = d;
+    d += max(gap * 0.6, 0.012 + 0.014 * d);
+  }
+  if (!hit) return sky;
   for (int i = 0; i < 6; i++) {
-    if (float(i) >= u_noise_detail) break;
-    sum += amp * simplex_noise(vec3(p * freq + vec2(t * 0.03 * dir, 0.0), t * 0.06));
-    // Finer octaves stretch along the wave, so detail reads as threads, not clouds
-    amp *= 0.36;
-    freq *= vec2(1.25, 2.1);
-    dir = -dir;
-  }
-  return sum;
-}
-
-// Lay one fold over what is behind it: shadow above the crest, light on it.
-float silk_fold(float behind, float wave_y, float offset) {
-  float h = res.y;
-  float d = wave_y - fc.y;
-  float shadow = 0.20 * exp(min(d, 0.0) / (0.10 * h));
-  float light = 0.20 * exp(-max(d, 0.0) / (0.09 * h));
-  float depth = 0.14 * smoothstep(0.0, 0.5 * h, d);
-  float fold = 0.48 + silk_field(d, offset) + light - depth;
-  return mix(behind - shadow, fold, wave_alpha_at(wave_y, offset));
-}
-
-// Lay one glowing ribbon over what is behind it, fading out below the crest.
-vec3 silk_ribbon(vec3 behind, float wave_y, float offset) {
-  float h = res.y;
-  float d = wave_y - fc.y;
-  float a = wave_alpha_at(wave_y, offset);
-  float body = a * exp(-max(d, 0.0) / (0.26 * h));
-  float crest = exp(-abs(d) / (0.035 * h));
-  float halo = (1.0 - a) * 0.22 * exp(min(d, 0.0) / (0.07 * h));
-  vec3 color = calc_color(0.62 + 1.1 * silk_field(d, offset));
-  return mix(behind, color * (1.0 + 0.35 * crest), clamp(body + halo + 0.25 * crest, 0.0, 1.0));
-}
-
-vec3 silk() {
-  float h = res.y;
-  if (u_valley > 0.5) {
-    float edge = abs(fc.x / res.x * 2.0 - 1.0);
-    // Tied to width on tall screens, or a phone gets a steep V over the content
-    float rise = u_valley_depth * min(h, res.x) * 1.25 * pow(edge, 2.4);
-    // Square root keeps low amplitudes from flattening into a plain bowl
-    float amp = sqrt(max(u_amplitude, 0.0)) * h;
-    vec3 col = calc_color(0.0);
-    if (u_wave_count >= 2.0)
-      col = silk_ribbon(col, 0.27 * h + rise + wave_y_noise(8100.0) * 0.08 * amp, 8100.0);
-    col = silk_ribbon(col, 0.17 * h + rise * 0.85 + wave_y_noise(5475.0) * 0.09 * amp, 5475.0);
-    if (u_wave_count >= 3.0)
-      col = silk_ribbon(col, 0.07 * h + rise * 0.7 + wave_y_noise(12300.0) * 0.07 * amp, 12300.0);
-    return col;
+    float mid = 0.5 * (near + d);
+    vec3 q = eye + ray * mid;
+    if (q.y < swell_surface(q, coarse, t, height)) d = mid;
+    else near = mid;
   }
 
-  float amp = u_amplitude * h;
-  float L = 0.40 + silk_field(1.2 * h - fc.y, -192.4);
-  if (u_wave_count >= 2.0)
-    L = silk_fold(L, 0.84 * h + wave_y_noise(8100.0) * 0.13 * amp, 8100.0);
-  L = silk_fold(L, 0.48 * h + wave_y_noise(5475.0) * 0.16 * amp, 5475.0);
-  if (u_wave_count >= 3.0)
-    L = silk_fold(L, 0.20 * h + wave_y_noise(12300.0) * 0.11 * amp, 12300.0);
-  return calc_color(L);
+  vec3 q = eye + ray * d;
+  float crest = swell_height(q.xz * 0.58, fine, t);
+  vec3 ex = vec3(0.012 + 0.009 * d + 0.012 * u_blur, 0.0, 0.0);
+  vec3 ez = ex.yyx;
+  vec3 n = normalize(vec3(
+    swell_surface(q - ex, fine, t, height) - swell_surface(q + ex, fine, t, height),
+    2.0 * ex.x,
+    swell_surface(q - ez, fine, t, height) - swell_surface(q + ez, fine, t, height)
+  ));
+
+  // Water body: dark in the troughs, light passing through the thin crests
+  float face = max(dot(n, normalize(vec3(-0.25, 0.45, -0.85))), 0.0);
+  float thin = smoothstep(0.46, 0.86, crest);
+  float body = 0.10 + 0.90 * smoothstep(0.30, 0.78, crest) * (0.35 + 0.65 * face);
+  vec3 col = mix(deep * 0.7, calc_color(0.20 + 0.28 * face + 0.34 * thin), body);
+
+  // Reflection of the horizon glow, strongest at grazing angles
+  vec3 light = normalize(vec3(-0.45, 0.30, 0.90));
+  vec3 r = reflect(ray, n);
+  float fresnel = pow(1.0 - max(dot(n, -ray), 0.0), 4.0);
+  float toward = max(dot(normalize(r.xz + 1e-4), normalize(light.xz)), 0.0);
+  vec3 mirrored = mix(deep, calc_color(0.66), exp(-max(r.y, 0.0) * 3.5) * (0.25 + 0.75 * toward * toward));
+  col = mix(col, mirrored, clamp(0.05 + 0.90 * fresnel, 0.0, 1.0));
+
+  // Hard light raking over the crests, rolled off so it never clips
+  float spec = max(dot(r, light), 0.0);
+  vec3 tint = calc_color(0.8);
+  col += tint * pow(spec, 9.0) * 0.34 + (0.55 * tint + 0.45) * pow(spec, 90.0) * 0.75;
+  col /= 1.0 + max(max(col.r, max(col.g, col.b)) - 0.85, 0.0);
+
+  return mix(col, sky, smoothstep(0.30, 1.0, d / FAR));
 }
 
 // Interleaved gradient noise: under one color step, enough to hide banding
@@ -242,21 +272,13 @@ float dither() {
 }
 
 void main() {
-  fc = gl_FragCoord.xy;
-  res = u_resolution;
-
-  if (u_silk > 0.5) {
-    fc /= u_pixel_ratio;
-    res /= u_pixel_ratio;
-    // Narrow screens squeeze the wave so a phone still shows a full curve
-    x_scale = clamp(1100.0 / res.x, 1.0, 2.0);
-    blur_px = min(345.0, res.y * 0.45);
-    ${fragColorName} = vec4(silk() + dither() / 255.0, 1.0);
+  if (u_swell > 0.5) {
+    ${fragColorName} = vec4(swell() + dither() / 255.0, 1.0);
     return;
   }
 
-  float h = res.y;
-  float w = res.x;
+  float h = u_resolution.y;
+  float w = u_resolution.x;
 
   if (u_valley > 0.5) {
     // =============================================
@@ -267,8 +289,8 @@ void main() {
     // a U-shape with a dark center for content.
     // Additive composition: overlapping waves get brighter.
 
-    float nx = fc.x / w; // 0..1 across screen
-    float ny = fc.y / h; // 0..1 up screen
+    float nx = gl_FragCoord.x / w; // 0..1 across screen
+    float ny = gl_FragCoord.y / h; // 0..1 up screen
 
     // Valley curve: smooth U-shape, steep at edges, flat in center.
     float edge_dist = abs(nx * 2.0 - 1.0); // 0 at center, 1 at edges
