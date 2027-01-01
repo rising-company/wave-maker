@@ -2,7 +2,7 @@
 import { ref, onMounted, onBeforeUnmount, watch, useAttrs } from 'vue'
 import {
   WaveMaker as WaveMakerCore,
-  type WaveMakerOptions,
+  type Look,
   type PresetName,
 } from '@rising-company/wave-maker-core'
 
@@ -11,6 +11,7 @@ defineOptions({ inheritAttrs: false })
 const props = withDefaults(
   defineProps<{
     preset?: PresetName
+    look?: Look
     colors?: string[]
     speed?: number
     amplitude?: number
@@ -24,18 +25,9 @@ const props = withDefaults(
     animate?: boolean
   }>(),
   {
-    preset: 'ocean',
-    colors: undefined,
-    speed: 1.0,
-    amplitude: 1.0,
-    waveCount: 2,
-    valley: false,
-    valleyDepth: 0.32,
-    blur: 1.0,
-    noiseDetail: 4,
-    fps: 60,
-    pixelRatio: undefined,
-    animate: true,
+    // Without this Vue turns a missing boolean into false, hiding the preset's value
+    valley: undefined,
+    animate: undefined,
   }
 )
 
@@ -45,21 +37,7 @@ let instance: WaveMakerCore | null = null
 
 onMounted(() => {
   if (!canvasRef.value) return
-
-  instance = new WaveMakerCore(canvasRef.value, {
-    preset: props.preset,
-    colors: props.colors,
-    speed: props.speed,
-    amplitude: props.amplitude,
-    waveCount: props.waveCount,
-    valley: props.valley,
-    valleyDepth: props.valleyDepth,
-    blur: props.blur,
-    noiseDetail: props.noiseDetail,
-    fps: props.fps,
-    pixelRatio: props.pixelRatio,
-    animate: props.animate,
-  })
+  instance = new WaveMakerCore(canvasRef.value, { ...props })
 })
 
 onBeforeUnmount(() => {
@@ -68,39 +46,9 @@ onBeforeUnmount(() => {
 })
 
 watch(
-  () => props.preset,
-  (newPreset) => {
-    if (instance && newPreset) {
-      instance.setPreset(newPreset)
-    }
-  }
-)
-
-watch(
-  () => props.colors,
-  (newColors) => {
-    if (instance && newColors) {
-      instance.setColors(newColors)
-    }
-  }
-)
-
-watch(
-  () => props.speed,
-  (newSpeed) => {
-    if (instance) {
-      instance.setSpeed(newSpeed)
-    }
-  }
-)
-
-watch(
-  () => props.amplitude,
-  (newAmplitude) => {
-    if (instance) {
-      instance.setAmplitude(newAmplitude)
-    }
-  }
+  () => ({ ...props }),
+  (options) => instance?.setOptions(options),
+  { deep: true }
 )
 </script>
 

@@ -93,15 +93,16 @@ import { WaveMaker } from '@rising-company/wave-maker-vue'
 |--------|------|---------|-------------|
 | `preset` | `'ocean'`\|`'sunset'`\|`'aurora'`\|`'stitch'`\|`'midnight'`\|`'ember'` | `'ocean'` | Color theme |
 | `colors` | `string[]` | from preset | Custom gradient colors (3–6 hex values) |
+| `look` | `'swell'`\|`'classic'` | `'swell'` | `swell` is a heavy 3D water surface; `classic` is the flat look from 0.1 |
 | `speed` | `number` | `1.0` | Animation speed (0 = frozen) |
 | `amplitude` | `number` | `1.0` | Wave height multiplier |
 | `waveCount` | `1`\|`2`\|`3` | `2` | Number of wave layers |
 | `valley` | `boolean` | `false` | Center valley for overlaying content |
 | `valleyDepth` | `number` | `0.32` | Valley depth (0–1) |
 | `blur` | `number` | `1.0` | Edge blur intensity |
-| `noiseDetail` | `number` | `4` | Noise octaves (1–6) |
+| `noiseDetail` | `number` | `4` | Noise octaves (1–6; `classic` uses at most 3) |
 | `fps` | `number` | `60` | Frame rate cap |
-| `pixelRatio` | `number` | `devicePixelRatio` | Rendering resolution |
+| `pixelRatio` | `number` | `devicePixelRatio`, at most 1.5 for `swell` | Rendering resolution |
 | `animate` | `boolean` | `true` | Auto-start |
 
 ---
@@ -122,7 +123,8 @@ new WaveMaker(canvas: HTMLCanvasElement, options?: WaveMakerOptions)
 | `wave.pause()` | Pause animation |
 | `wave.destroy()` | Cleanup WebGL context and observers |
 | `wave.resize()` | Manually trigger a resize |
-| `wave.setPreset(name)` | Switch to a named preset |
+| `wave.setOptions(options)` | Update any options live; `undefined` restores the preset's value |
+| `wave.setPreset(name)` | Switch to a named preset, keeping other options you set |
 | `wave.setColors(colors)` | Set custom gradient colors |
 | `wave.setSpeed(n)` | Update animation speed |
 | `wave.setAmplitude(n)` | Update wave amplitude |

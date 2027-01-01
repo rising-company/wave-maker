@@ -1,6 +1,11 @@
 export type PresetName = 'ocean' | 'sunset' | 'aurora' | 'stitch' | 'midnight' | 'ember'
 
+/** 'swell' = heavy 3D water, lit from the horizon. 'classic' = the flat blended look from 0.1. */
+export type Look = 'swell' | 'classic'
+
 export interface WaveMakerOptions {
+  /** Rendering style. Default: 'swell' */
+  look?: Look
   /** Named color theme. Default: 'ocean' */
   preset?: PresetName
   /** Override preset colors (3-6 hex values) */
@@ -17,11 +22,11 @@ export interface WaveMakerOptions {
   valleyDepth?: number
   /** Edge blur intensity. Default: 1.0 */
   blur?: number
-  /** Noise octaves (1-6). More = richer detail, higher GPU cost. Default: 4 */
+  /** Noise octaves (1-6; 'classic' uses at most 3). More = richer detail, higher GPU cost. Default: 4 */
   noiseDetail?: number
   /** Target frame rate cap. Default: 60 */
   fps?: number
-  /** Device pixel ratio. Default: window.devicePixelRatio */
+  /** Device pixel ratio. Default: window.devicePixelRatio, capped at 1.5 for 'swell' */
   pixelRatio?: number
   /** Auto-start animation on creation. Default: true */
   animate?: boolean
@@ -35,7 +40,8 @@ export interface Preset {
   defaults?: Partial<Omit<WaveMakerOptions, 'preset' | 'colors'>>
 }
 
-export const DEFAULT_OPTIONS: Required<Omit<WaveMakerOptions, 'preset' | 'colors'>> = {
+export const DEFAULT_OPTIONS: Required<Omit<WaveMakerOptions, 'preset' | 'colors' | 'pixelRatio'>> = {
+  look: 'swell',
   speed: 1.0,
   amplitude: 1.0,
   waveCount: 2,
@@ -44,6 +50,5 @@ export const DEFAULT_OPTIONS: Required<Omit<WaveMakerOptions, 'preset' | 'colors
   blur: 1.0,
   noiseDetail: 4,
   fps: 60,
-  pixelRatio: typeof window !== 'undefined' ? window.devicePixelRatio : 1,
   animate: true,
 }

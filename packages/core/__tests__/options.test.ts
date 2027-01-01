@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { resolveOptions } from '../src/wave-maker'
 
 describe('resolveOptions', () => {
@@ -24,6 +24,14 @@ describe('resolveOptions', () => {
     const custom = ['#111111', '#222222', '#333333']
     const opts = resolveOptions({ colors: custom })
     expect(opts.colors).toEqual(custom)
+  })
+
+  it('caps the default resolution of swell, never of classic or an explicit ratio', () => {
+    vi.stubGlobal('window', { devicePixelRatio: 3 })
+    expect(resolveOptions({}).pixelRatio).toBe(1.5)
+    expect(resolveOptions({ look: 'classic' }).pixelRatio).toBe(3)
+    expect(resolveOptions({ pixelRatio: 2 }).pixelRatio).toBe(2)
+    vi.unstubAllGlobals()
   })
 
   it('applies global defaults for unset options', () => {

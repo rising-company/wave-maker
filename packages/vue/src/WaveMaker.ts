@@ -10,16 +10,24 @@ import {
 } from 'vue'
 import {
   WaveMaker as WaveMakerCore,
+  type Look,
   type PresetName,
 } from '@rising-company/wave-maker-core'
 
 export const WaveMaker = defineComponent({
   name: 'WaveMaker',
   inheritAttrs: false,
+  // No real defaults here: an unset prop must reach core as undefined, so the
+  // preset can supply its own value. Booleans need it spelled out, or Vue
+  // turns a missing one into false.
   props: {
     preset: {
       type: String as PropType<PresetName>,
-      default: 'ocean',
+      default: undefined,
+    },
+    look: {
+      type: String as PropType<Look>,
+      default: undefined,
     },
     colors: {
       type: Array as PropType<string[]>,
@@ -27,35 +35,35 @@ export const WaveMaker = defineComponent({
     },
     speed: {
       type: Number,
-      default: 1.0,
+      default: undefined,
     },
     amplitude: {
       type: Number,
-      default: 1.0,
+      default: undefined,
     },
     waveCount: {
       type: Number as PropType<1 | 2 | 3>,
-      default: 2,
+      default: undefined,
     },
     valley: {
       type: Boolean,
-      default: false,
+      default: undefined,
     },
     valleyDepth: {
       type: Number,
-      default: 0.32,
+      default: undefined,
     },
     blur: {
       type: Number,
-      default: 1.0,
+      default: undefined,
     },
     noiseDetail: {
       type: Number,
-      default: 4,
+      default: undefined,
     },
     fps: {
       type: Number,
-      default: 60,
+      default: undefined,
     },
     pixelRatio: {
       type: Number,
@@ -63,7 +71,7 @@ export const WaveMaker = defineComponent({
     },
     animate: {
       type: Boolean,
-      default: true,
+      default: undefined,
     },
   },
   setup(props, { attrs }) {
@@ -72,21 +80,7 @@ export const WaveMaker = defineComponent({
 
     onMounted(() => {
       if (!canvasRef.value) return
-
-      instance = new WaveMakerCore(canvasRef.value, {
-        preset: props.preset,
-        colors: props.colors,
-        speed: props.speed,
-        amplitude: props.amplitude,
-        waveCount: props.waveCount,
-        valley: props.valley,
-        valleyDepth: props.valleyDepth,
-        blur: props.blur,
-        noiseDetail: props.noiseDetail,
-        fps: props.fps,
-        pixelRatio: props.pixelRatio,
-        animate: props.animate,
-      })
+      instance = new WaveMakerCore(canvasRef.value, { ...props })
     })
 
     onBeforeUnmount(() => {
@@ -95,39 +89,9 @@ export const WaveMaker = defineComponent({
     })
 
     watch(
-      () => props.preset,
-      (newPreset) => {
-        if (instance && newPreset) {
-          instance.setPreset(newPreset)
-        }
-      }
-    )
-
-    watch(
-      () => props.colors,
-      (newColors) => {
-        if (instance && newColors) {
-          instance.setColors(newColors)
-        }
-      }
-    )
-
-    watch(
-      () => props.speed,
-      (newSpeed) => {
-        if (instance) {
-          instance.setSpeed(newSpeed)
-        }
-      }
-    )
-
-    watch(
-      () => props.amplitude,
-      (newAmplitude) => {
-        if (instance) {
-          instance.setAmplitude(newAmplitude)
-        }
-      }
+      () => ({ ...props }),
+      (options) => instance?.setOptions(options),
+      { deep: true }
     )
 
     const wrapperStyle: CSSProperties = {

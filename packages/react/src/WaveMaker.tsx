@@ -2,7 +2,6 @@ import { useEffect, useRef, type CSSProperties } from 'react'
 import {
   WaveMaker as WaveMakerCore,
   type WaveMakerOptions,
-  type PresetName,
 } from '@rising-company/wave-maker-core'
 
 export interface WaveMakerProps extends WaveMakerOptions {
@@ -29,81 +28,64 @@ const canvasStyle: CSSProperties = {
 }
 
 export function WaveMaker({
-  preset = 'ocean',
-  colors,
-  speed = 1.0,
-  amplitude = 1.0,
-  waveCount = 2,
-  valley = false,
-  valleyDepth = 0.32,
-  blur = 1.0,
-  noiseDetail = 4,
-  fps = 60,
-  pixelRatio,
-  animate = true,
   className,
   style,
   id,
+  preset,
+  look,
+  colors,
+  speed,
+  amplitude,
+  waveCount,
+  valley,
+  valleyDepth,
+  blur,
+  noiseDetail,
+  fps,
+  pixelRatio,
+  animate,
 }: WaveMakerProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const instanceRef = useRef<WaveMakerCore | null>(null)
 
-  // Create and destroy WaveMaker instance
+  // No defaults here: an unset prop must reach core as undefined, so the
+  // preset can supply its own value.
+  const options: WaveMakerOptions = {
+    preset,
+    look,
+    colors,
+    speed,
+    amplitude,
+    waveCount,
+    valley,
+    valleyDepth,
+    blur,
+    noiseDetail,
+    fps,
+    pixelRatio,
+    animate,
+  }
+
   useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas) return
 
-    const instance = new WaveMakerCore(canvas, {
-      preset: preset as PresetName,
-      colors,
-      speed,
-      amplitude,
-      waveCount: waveCount as 1 | 2 | 3,
-      valley,
-      valleyDepth,
-      blur,
-      noiseDetail,
-      fps,
-      pixelRatio,
-      animate,
-    })
+    const instance = new WaveMakerCore(canvas, options)
     instanceRef.current = instance
 
     return () => {
       instance.destroy()
       instanceRef.current = null
     }
-    // Only re-create when mount/unmount — individual props handled below
+    // Created once per mount; later prop changes go through setOptions below
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // Update preset
   useEffect(() => {
-    if (instanceRef.current && preset) {
-      instanceRef.current.setPreset(preset as PresetName)
-    }
-  }, [preset])
-
-  // Update colors
-  useEffect(() => {
-    if (instanceRef.current && colors) {
-      instanceRef.current.setColors(colors)
-    }
-  }, [colors])
-
-  // Update speed
-  useEffect(() => {
-    if (instanceRef.current) {
-      instanceRef.current.setSpeed(speed)
-    }
-  }, [speed])
-
-  // Update amplitude
-  useEffect(() => {
-    if (instanceRef.current) {
-      instanceRef.current.setAmplitude(amplitude)
-    }
-  }, [amplitude])
+    instanceRef.current?.setOptions(options)
+    // colors is compared by value so an inline array does not redraw every render
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [preset, look, colors?.join(), speed, amplitude, waveCount, valley, valleyDepth, blur, noiseDetail, fps, pixelRatio, animate])
 
   return (
     <div

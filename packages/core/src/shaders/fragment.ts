@@ -3,7 +3,8 @@ import { noiseGLSL } from './noise'
 /**
  * Builds the wave gradient fragment shader.
  *
- * Two modes:
+ * The default 'swell' look ray-marches a 3D water surface and lights it.
+ * The 'classic' look keeps the two flat modes from 0.1:
  * - Alex Harri mode (valley off): Full-canvas flowing gradient with subtle wave boundaries.
  *   Faithfully adapted from https://alexharri.com/blog/webgl-gradients
  * - Stitch mode (valley on): Dark background with luminous aurora-like wave bands.
@@ -24,7 +25,7 @@ uniform float u_time;
 uniform vec2 u_resolution;
 uniform sampler2D u_gradient;
 
-uniform float u_speed;
+uniform float u_swell;
 uniform float u_amplitude;
 uniform float u_valley;
 uniform float u_valley_depth;
@@ -78,7 +79,7 @@ float background_noise(float offset) {
 
   float x = get_x() * L;
   float y = gl_FragCoord.y * L * Y_SCALE;
-  float time = u_time * u_speed + offset;
+  float time = u_time + offset;
   float x_shift = time * F;
   float sum = 0.5;
   sum += simplex_noise(vec3(x * L1 +  x_shift * 1.1, y * L1 * LY1, time * S)) * 0.30;
@@ -91,7 +92,7 @@ float background_noise(float offset) {
 
 // Wave boundary noise — stacked 2D simplex at different frequencies
 float wave_y_noise(float offset) {
-  float time = u_time * u_speed + offset;
+  float time = u_time + offset;
   float x = get_x() * 0.000845;
   float y = time * 0.075;
   float x_shift = time * 0.026;
@@ -107,13 +108,13 @@ float wave_y_noise(float offset) {
 // Blur bias — oscillates over time for breathing effect
 float calc_blur_bias() {
   const float S = 0.261;
-  float bias_t = (sin(u_time * u_speed * S) + 1.0) * 0.5;
+  float bias_t = (sin(u_time * S) + 1.0) * 0.5;
   return lerp(-0.17, -0.04, bias_t);
 }
 
 // Blur factor — noise-modulated for irregular edge softness
 float calc_blur(float offset) {
-  float time = u_time * u_speed + offset;
+  float time = u_time + offset;
   float x = get_x() * 0.0011;
 
   float blur_fac = calc_blur_bias();
@@ -149,7 +150,133 @@ vec3 calc_color(float lightness) {
   return vec3(${textureSample}(u_gradient, vec2(lightness, 0.5)));
 }
 
+// =============================================
+// SWELL — a heavy 3D water surface, ray-marched and lit
+// =============================================
+
+// Height of the surface, 0..1. Each wave has a sharp crest and a broad trough,
+// and drags the ones after it, so crests lean and bunch like real water.
+float swell_height(vec2 p, int count, float t) {
+  float amp = 1.0;
+  float freq = 1.0;
+  float speed = 1.0;
+  float angle = 0.25;
+  float sum = 0.0;
+  float total = 0.0;
+  for (int i = 0; i < 12; i++) {
+    if (i >= count) break;
+    vec2 dir = vec2(sin(angle), cos(angle));
+    float x = dot(p, dir) * freq + t * speed + float(i) * 2.3;
+    float wave = exp(sin(x) - 1.0);
+    p -= dir * wave * cos(x) * amp * 0.40 / freq;
+    sum += wave * amp;
+    total += amp;
+    amp *= i < 2 ? 0.58 : 0.47;
+    freq *= 1.63;
+    speed *= 1.22;
+    angle = 1.15 * sin(float(i) * 2.4 + 2.0);
+  }
+  return sum / total;
+}
+
+// World-space surface height. The valley lifts both sides around the content.
+float swell_surface(vec3 q, int count, float t, float height) {
+  float side = q.x / (1.2 + 0.6 * q.z);
+  float valley = u_valley * u_valley_depth * 1.5 * side * side * (1.0 + 0.3 * q.z);
+  return swell_height(q.xz * 0.58, count, t) * height + valley;
+}
+
+vec3 swell() {
+  const float FAR = 30.0;
+  // Slow on purpose: at this scale, slow reads as heavy
+  float t = u_time * 0.30;
+  float amp = max(u_amplitude, 0.0);
+  float height = 2.3 * mix(amp, sqrt(amp), u_valley);
+  int coarse = 3 + int(u_wave_count);
+  int fine = coarse + int(u_noise_detail);
+
+  // Dividing by the frame size alone keeps every screen density identical
+  float frame = max(u_resolution.y, u_resolution.x * 0.55);
+  vec2 uv = (gl_FragCoord.xy - 0.5 * u_resolution) / frame;
+  // Horizon height from the middle: high for open water, low under content
+  float pitch = mix(0.26, -0.20, u_valley) * u_resolution.y / frame;
+  vec3 eye = vec3(0.0, 0.95 + height * 0.80, 0.0);
+  vec3 ray = normalize(vec3(uv.x, uv.y - pitch, 1.05));
+
+  vec3 deep = calc_color(0.0);
+  float glow = exp(-pow(ray.x / ray.z + 0.5, 2.0) * 1.6);
+  vec3 sky = mix(deep, calc_color(0.5), (0.10 + 0.45 * glow) * exp(-max(uv.y - pitch, 0.0) * 6.0));
+
+  // March to the surface. Steps grow with distance, where less detail shows.
+  float near = 0.0;
+  float d = 0.3;
+  // Without a valley nothing is taller than height, so skip the empty air
+  if (u_valley < 0.5 && eye.y > height) {
+    if (ray.y >= 0.0) return sky;
+    d = max(d, (height - eye.y) / ray.y);
+    near = d;
+  }
+  bool hit = false;
+  for (int i = 0; i < 72; i++) {
+    if (d > FAR) break;
+    vec3 q = eye + ray * d;
+    float gap = q.y - swell_surface(q, coarse, t, height);
+    if (gap < 0.0) { hit = true; break; }
+    near = d;
+    d += max(gap * 0.6, 0.012 + 0.014 * d);
+  }
+  if (!hit) return sky;
+  for (int i = 0; i < 6; i++) {
+    float mid = 0.5 * (near + d);
+    vec3 q = eye + ray * mid;
+    if (q.y < swell_surface(q, coarse, t, height)) d = mid;
+    else near = mid;
+  }
+
+  vec3 q = eye + ray * d;
+  float crest = swell_height(q.xz * 0.58, fine, t);
+  vec3 ex = vec3(0.012 + 0.009 * d + 0.012 * u_blur, 0.0, 0.0);
+  vec3 ez = ex.yyx;
+  vec3 n = normalize(vec3(
+    swell_surface(q - ex, fine, t, height) - swell_surface(q + ex, fine, t, height),
+    2.0 * ex.x,
+    swell_surface(q - ez, fine, t, height) - swell_surface(q + ez, fine, t, height)
+  ));
+
+  // Water body: dark in the troughs, light passing through the thin crests
+  float face = max(dot(n, normalize(vec3(-0.25, 0.45, -0.85))), 0.0);
+  float thin = smoothstep(0.46, 0.86, crest);
+  float body = 0.10 + 0.90 * smoothstep(0.30, 0.78, crest) * (0.35 + 0.65 * face);
+  vec3 col = mix(deep * 0.7, calc_color(0.20 + 0.28 * face + 0.34 * thin), body);
+
+  // Reflection of the horizon glow, strongest at grazing angles
+  vec3 light = normalize(vec3(-0.45, 0.30, 0.90));
+  vec3 r = reflect(ray, n);
+  float fresnel = pow(1.0 - max(dot(n, -ray), 0.0), 4.0);
+  float toward = max(dot(normalize(r.xz + 1e-4), normalize(light.xz)), 0.0);
+  vec3 mirrored = mix(deep, calc_color(0.66), exp(-max(r.y, 0.0) * 3.5) * (0.25 + 0.75 * toward * toward));
+  col = mix(col, mirrored, clamp(0.05 + 0.90 * fresnel, 0.0, 1.0));
+
+  // Hard light raking over the crests, rolled off so it never clips
+  float spec = max(dot(r, light), 0.0);
+  vec3 tint = calc_color(0.8);
+  col += tint * pow(spec, 9.0) * 0.34 + (0.55 * tint + 0.45) * pow(spec, 90.0) * 0.75;
+  col /= 1.0 + max(max(col.r, max(col.g, col.b)) - 0.85, 0.0);
+
+  return mix(col, sky, smoothstep(0.30, 1.0, d / FAR));
+}
+
+// Interleaved gradient noise: under one color step, enough to hide banding
+float dither() {
+  return fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
+}
+
 void main() {
+  if (u_swell > 0.5) {
+    ${fragColorName} = vec4(swell() + dither() / 255.0, 1.0);
+    return;
+  }
+
   float h = u_resolution.y;
   float w = u_resolution.x;
 
