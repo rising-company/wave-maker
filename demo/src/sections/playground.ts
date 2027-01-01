@@ -290,8 +290,8 @@ export function createPlayground(container: HTMLElement): void {
           <div class="pg-group">
             <label class="pg-label">Look</label>
             <div class="pg-btn-group" id="pg-look">
-              <button class="pg-btn pg-btn--active" data-val="silk">silk</button>
-              <button class="pg-btn" data-val="classic">classic</button>
+              <button class="pg-btn pg-btn--active" data-val="silk">Silk</button>
+              <button class="pg-btn" data-val="classic">Classic</button>
             </div>
           </div>
 
